@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'">
+<title>知返 · 学习台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:980px;padding:24px;color:#213e37;background:#f6f6ef;font:16px/1.65 system-ui,sans-serif;overflow-wrap:anywhere}
+header,article,nav,form{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{margin-bottom:36px}header strong{font-size:23px;margin-right:auto}
+button,input,select{font:inherit;border:1px solid #d6dfd8;border-radius:10px;padding:9px 14px;background:white;color:inherit;max-width:100%}
+button,select{cursor:pointer}button:hover{border-color:#378169}
+.primary{background:#17604e;color:white;border:none}
+section{padding:24px;border-radius:20px;background:white;margin:18px 0}
+#hero{background:#153f36;color:#fff;position:relative;overflow:hidden;padding:32px}
+#hero:after{content:"";position:absolute;width:220px;height:220px;border-radius:50%;right:-60px;top:-75px;border:1px solid #ffffff36;box-shadow:0 0 0 26px #ffffff12,0 0 0 54px #ffffff0a;pointer-events:none}
+#hero small{color:#c3e794;letter-spacing:2px}
+h1,h2{margin:6px 0 14px}h1{font-size:28px}h2{font-size:19px}
+small,footer,summary{color:#60746e;font-size:14px}
+form{margin:15px 0}input,article div{flex:1;min-width:145px}
+article{border-top:1px solid #edf0ea;padding:16px 0}
+summary{cursor:pointer}details{margin-top:8px}p{margin:6px 0}
+dialog{border:none;color:inherit;border-radius:20px;width:min(440px,93%);padding:26px}
+dialog::backdrop{background:#122c2666}
+dialog input,dialog select{width:100%;flex:auto}
+@media(max-width:600px){body{padding:14px}section,#hero{padding:18px}header{margin-bottom:18px}article div{flex-basis:100%}}
+</style>
+<header><strong>◒ 知返</strong><button id="backup">导出备份</button><button id="restore">恢复</button><input id="file" type="file" accept=".json" hidden></header>
+<nav><select id="goals" aria-label="切换目标"></select><button id="add">＋ 新目标</button></nav>
+<section id="hero"><small>下一步建议</small><h1 id="next"></h1><div id="stats"></div></section>
+<section>
+<h2>学习任务</h2>
+<form id="create">
+<input name="task" required placeholder="任务，如完成第 1 节练习" aria-label="任务">
+<input name="point" required placeholder="知识点，如链式法则" aria-label="知识点" list="points">
+<datalist id="points"></datalist>
+<button class="primary">添加任务</button>
+</form>
+<div id="tasks"></div>
+</section>
+<section><h2>知识点与复测</h2><div id="reviews"></div></section>
+<footer>仅保存在当前浏览器 · 移动文件或清理浏览器前请导出备份</footer>
+<dialog id="modal"><h2 id="heading"></h2><form id="entry">
+<input id="value" required>
+<select id="result" aria-label="自评结果"><option>独立通过</option><option>使用提示</option><option>未通过</option></select>
+<button class="primary">保存</button><button type="button" id="cancel">取消</button>
+</form></dialog>
+<script>
+const $=id=>document.getElementById(id)
+const key='zhifan.v1'
+let data=[], current=0
+try{data=JSON.parse(localStorage.getItem(key)||'[]')}
+catch{alert('无法读取本地记录，请检查浏览器存储设置。')}
+function save(updated){
+  try{localStorage.setItem(key,JSON.stringify(updated))}
+  catch{alert('保存失败，请检查本地存储权限和空间。');return false}
+  data=updated
+  return true
+}
+function edit(f){
+  const copy=structuredClone(data)
+  f(copy[current])
+  if(save(copy)) render()
+}
+function ask(title,hint,callback,test=false){
+  $('heading').textContent=title
+  $('value').placeholder=hint
+  $('value').value=''
+  $('result').hidden=!test
+  $('result').selectedIndex=2
+  $('entry').onsubmit=e=>{
+    e.preventDefault()
+    const v=$('value').value.trim()
+    if(!v)return
+    $('modal').close()
+    callback(v)
+  }
+  $('modal').showModal()
+}
+$('cancel').onclick=()=>$('modal').close()
+$('add').onclick=()=>ask('新建学习目标','如 独立完成导数综合题',name=>{
+  if(save([...data,{name,tasks:[],tests:[]}])){current=data.length-1;render()}
+})
+$('goals').onchange=e=>{current=e.target.selectedIndex;render()}
+$('create').onsubmit=e=>{
+  e.preventDefault()
+  const fields=new FormData(e.target)
+  const task=fields.get('task').trim(),point=fields.get('point').trim()
+  if(task&&point)edit(g=>g.tasks.push({task,point,done:false}))
+}
+function node(tag,text){
+  const el=document.createElement(tag)
+  el.textContent=text
+  return el
+}
+function row(id,title,info,label,action){
+  const article=node('article',''),content=node('div',''),button=node('button',label)
+  content.append(node('b',title),node('br',''),node('small',info))
+  button.onclick=action
+  article.append(content,button)
+  $(id).append(article)
+  return content
+}
+function render(){
+  const g=data[current]
+  $('goals').replaceChildren(...data.map(x=>new Option(x.name)))
+  $('goals').hidden=!g
+  $('goals').selectedIndex=current
+  $('create').reset()
+  $('create').hidden=!g
+  $('create').style.display=g?'flex':'none'
+  for(const id of ['tasks','reviews','points'])$(id).replaceChildren()
+  $('next').textContent='先创建一个学习目标'
+  $('stats').textContent='想想学完后，你希望能独立完成什么。'
+  $('reviews').textContent='添加任务后，在这里记录自测结果。'
+  if(!g)return
+  const points=[...new Set(g.tasks.map(t=>t.point))]
+  const pending=g.tasks.filter(t=>!t.done)
+  g.tasks.forEach((t,i)=>row('tasks',t.task,t.point,t.done?'✓ 已完成':'标记完成',()=>edit(x=>x.tasks[i].done=!t.done)))
+  if(points.length)$('reviews').replaceChildren()
+  let passed=0,weak='',untested=''
+  for(const p of points){
+    $('points').append(new Option(p))
+    const history=g.tests.filter(a=>a.point===p).reverse()
+    const last=history[0]
+    if(last?.result==='独立通过')passed++
+    else if(last)weak ||= p
+    else if(g.tasks.some(t=>t.point===p&&t.done))untested ||= p
+    const box=row('reviews',p,last?.result||'待验证','记录自测',()=>{
+      ask(p,'写下作答或错因，再选择自评结果',note=>edit(x=>x.tests.push({
+        point:p,note,result:$('result').value,time:new Date().toLocaleString()
+      })),true)
+    })
+    if(last){
+      const log=node('details','')
+      log.append(node('summary','查看 '+history.length+' 次记录'))
+      for(const a of history)log.append(node('p',a.time+' · '+a.result+' · '+a.note))
+      box.append(log)
+    }
+  }
+  $('next').textContent=weak?'先复习「'+weak+'」，再独立测试':untested?'试着独立回忆「'+untested+'」':pending.length?pending[0].task:points.length?'换一道新题，检验能否灵活应用':'添加第一条学习任务'
+  $('stats').textContent='任务完成 '+(g.tasks.length-pending.length)+' / '+g.tasks.length+'　·　最近自测独立通过 '+passed+' / '+points.length+' 个知识点'
+}
+$('backup').onclick=()=>{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+  a.download='zhifan-backup.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$('restore').onclick=()=>$('file').click()
+$('file').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  e.target.value=''
+  const str=s=>typeof s==='string'&&s.trim()
+  try{
+    const list=JSON.parse(await file.text())
+    if(!Array.isArray(list)||!list.length||!list.every(g=>str(g.name)&&
+      Array.isArray(g.tasks)&&g.tasks.every(t=>str(t.task)&&str(t.point)&&typeof t.done==='boolean')&&
+      Array.isArray(g.tests)&&g.tests.every(a=>str(a.note)&&str(a.time)&&g.tasks.some(t=>t.point===a.point)&&
+      ['独立通过','使用提示','未通过'].includes(a.result))))throw Error()
+    if((!data.length||confirm('恢复将覆盖当前所有目标和记录，确定继续？'))&&save(list)){current=0;render()}
+  }catch{alert('请选择有效且非空的知返备份。')}
+}
+render()
+</script>
+</html>
