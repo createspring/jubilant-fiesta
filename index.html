@@ -46,6 +46,13 @@ dialog input,dialog select{width:100%;flex:auto}
 <select id="result" aria-label="自评结果"><option>独立通过</option><option>使用提示</option><option>未通过</option></select>
 <button class="primary">保存</button><button type="button" id="cancel">取消</button>
 </form></dialog>
+<dialog id="editor"><h2>编辑学习任务</h2>
+<form id="update">
+<label>任务名称<input id="taskName" required pattern=".*\S.*"></label>
+<label>知识点<input id="taskPoint" list="points" required pattern=".*\S.*"></label>
+<small>更换知识点后，历史自测仍保留在原知识点下。</small>
+<button class="primary">保存</button><button type="button" id="discard">取消</button>
+</form></dialog>
 <script>
 const $=id=>document.getElementById(id)
 const key='zhifan.v1'
@@ -61,7 +68,20 @@ function save(updated){
 function edit(f){
   const copy=structuredClone(data)
   f(copy[current])
-  if(save(copy)) render()
+  if(!save(copy))return false
+  render()
+  return true
+}
+$('discard').onclick=()=>$('editor').close()
+function editTask(t,i){
+  $('taskName').value=t.task
+  $('taskPoint').value=t.point
+  $('update').onsubmit=e=>{
+    e.preventDefault()
+    const task=$('taskName').value.trim(),point=$('taskPoint').value.trim()
+    if(edit(g=>g.tasks[i]={...t,task,point}))$('editor').close()
+  }
+  $('editor').showModal()
 }
 function ask(title,hint,callback,test=false){
   $('heading').textContent=title
@@ -117,21 +137,27 @@ function render(){
   if(!g)return
   const points=[...new Set(g.tasks.map(t=>t.point))]
   const pending=g.tasks.filter(t=>!t.done)
-  g.tasks.forEach((t,i)=>row('tasks',t.task,t.point,t.done?'✓ 已完成':'标记完成',()=>edit(x=>x.tasks[i].done=!t.done)))
-  if(points.length)$('reviews').replaceChildren()
+  g.tasks.forEach((t,i)=>{
+    const box=row('tasks',t.task,t.point,t.done?'✓ 已完成':'标记完成',()=>edit(x=>x.tasks[i].done=!t.done))
+    const button=node('button','编辑')
+    button.onclick=()=>editTask(t,i)
+    box.parentElement.append(button)
+  })
+  if(points.length||g.tests.length)$('reviews').replaceChildren()
   let passed=0,weak='',untested=''
-  for(const p of points){
+  for(const p of new Set([...points,...g.tests.map(a=>a.point)])){
     $('points').append(new Option(p))
     const history=g.tests.filter(a=>a.point===p).reverse()
     const last=history[0]
-    if(last?.result==='独立通过')passed++
-    else if(last)weak ||= p
+    const active=points.includes(p)
+    if(active && last?.result==='独立通过')passed++
+    else if(active && last)weak ||= p
     else if(g.tasks.some(t=>t.point===p&&t.done))untested ||= p
-    const box=row('reviews',p,last?.result||'待验证','记录自测',()=>{
+    const box=active?row('reviews',p,last?.result||'待验证','记录自测',()=>{
       ask(p,'写下作答或错因，再选择自评结果',note=>edit(x=>x.tests.push({
         point:p,note,result:$('result').value,time:new Date().toLocaleString()
       })),true)
-    })
+    }):$('reviews').appendChild(node('article',p+' · 历史记录'))
     if(last){
       const log=node('details','')
       log.append(node('summary','查看 '+history.length+' 次记录'))
@@ -159,7 +185,7 @@ $('file').onchange=async e=>{
     const list=JSON.parse(await file.text())
     if(!Array.isArray(list)||!list.length||!list.every(g=>str(g.name)&&
       Array.isArray(g.tasks)&&g.tasks.every(t=>str(t.task)&&str(t.point)&&typeof t.done==='boolean')&&
-      Array.isArray(g.tests)&&g.tests.every(a=>str(a.note)&&str(a.time)&&g.tasks.some(t=>t.point===a.point)&&
+      Array.isArray(g.tests)&&g.tests.every(a=>str(a.note)&&str(a.time)&&str(a.point)&&
       ['独立通过','使用提示','未通过'].includes(a.result))))throw Error()
     if((!data.length||confirm('恢复将覆盖当前所有目标和记录，确定继续？'))&&save(list)){current=0;render()}
   }catch{alert('请选择有效且非空的知返备份。')}
